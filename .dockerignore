@@ -1,0 +1,7 @@
+.git
+.github
+*.db*
+tests
+sample_data
+screenshots
+docs

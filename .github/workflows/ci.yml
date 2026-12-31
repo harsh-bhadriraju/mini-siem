@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: mypy src
+      - run: pytest
+      - run: minisiem demo
+      - name: Check dependencies for known vulnerabilities
+        run: pip-audit --skip-editable
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t mini-siem .
+      - name: Refuse to start without a password
+        run: "! docker run --rm mini-siem"
+      - name: Start and ask for a password
+        run: |
+          docker run -d --name siem -p 127.0.0.1:8000:8000 -e MINISIEM_PASSWORD=ci-only-password mini-siem
+          sleep 5
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/)" = 401
+          curl -fsS -u ci:ci-only-password http://localhost:8000/api/stats

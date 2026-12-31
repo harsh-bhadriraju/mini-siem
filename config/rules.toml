@@ -1,0 +1,148 @@
+# Detection rules. Change a limit, run `minisiem detect` and compare the results.
+#
+# kind = "threshold"  count events (or different values) in a sliding window
+# kind = "sequence"   many events, then one other event from the same group
+# kind = "match"      a single event, with an optional text pattern
+# kind = "new_value"  a value never seen before for this user
+
+# Networks treated as internal by the new_value rule
+internal_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128", "fc00::/7"]
+
+[[rule]]
+id = "SSH-001"
+name = "Brute force login attempts"
+kind = "threshold"
+where = { action = "login", outcome = "failure" }
+group_by = "src_ip"
+count = 5
+window = 300
+severity = "medium"
+tactic = "Credential Access"
+technique = "T1110.001"
+advice = "Block the address, and check whether any login from it succeeded."
+
+[[rule]]
+id = "SSH-002"
+name = "Password spraying"
+kind = "threshold"
+where = { action = "login", outcome = "failure" }
+group_by = "src_ip"
+distinct = "user"
+count = 8
+window = 900
+severity = "medium"
+tactic = "Credential Access"
+technique = "T1110.003"
+advice = "Block the address, and require multi-factor login for the accounts that were tried."
+
+[[rule]]
+id = "SSH-003"
+name = "Login after repeated failures"
+kind = "sequence"
+where = { action = "login", outcome = "failure" }
+then = { action = "login", outcome = "success" }
+group_by = "src_ip"
+count = 5
+window = 3600
+severity = "high"
+tactic = "Initial Access"
+technique = "T1078"
+compromise = true
+advice = "Contact the account owner. If they did not log in, end the session, reset the password and review every action."
+
+[[rule]]
+id = "LOG-001"
+name = "Login from a new external address"
+kind = "new_value"
+where = { action = "login", outcome = "success" }
+group_by = "user"
+distinct = "src_ip"
+count = 3
+severity = "medium"
+tactic = "Initial Access"
+technique = "T1078"
+advice = "Ask the user whether they were travelling or using a new network."
+
+[[rule]]
+id = "NET-001"
+name = "Port scan"
+kind = "threshold"
+where = { action = "connection", outcome = "blocked" }
+group_by = "src_ip"
+distinct = "dst_port"
+count = 15
+window = 60
+severity = "medium"
+tactic = "Reconnaissance"
+technique = "T1595.001"
+advice = "Check what the address did next, and confirm that only needed ports are open."
+
+[[rule]]
+id = "WEB-001"
+name = "Web attack pattern"
+kind = "match"
+where = { action = "web_request" }
+pattern = '\.\./\.\./|\bunion\s+(all\s+)?select\b|<script|/etc/passwd|\$\{jndi:'
+group_by = "src_ip"
+window = 600
+severity = "medium"
+tactic = "Initial Access"
+technique = "T1190"
+advice = "Check the response codes. A 200 answer needs a closer look at the application and server."
+
+[[rule]]
+id = "WEB-002"
+name = "Web content discovery"
+kind = "threshold"
+where = { action = "web_request", outcome = "failure" }
+group_by = "src_ip"
+count = 25
+window = 60
+severity = "low"
+tactic = "Reconnaissance"
+technique = "T1595.003"
+advice = "Check whether any request succeeded, and consider rate limiting."
+
+[[rule]]
+id = "SYS-001"
+name = "Root shell through sudo"
+kind = "match"
+where = { action = "sudo", outcome = "success" }
+pattern = '^root: \S*/((ba|da|z|k)?sh|su)( -\S*)*$'
+group_by = "user"
+window = 600
+severity = "medium"
+tactic = "Privilege Escalation"
+technique = "T1548.003"
+advice = "Confirm that this user needed a full root shell."
+
+[[rule]]
+id = "SYS-002"
+name = "New account created"
+kind = "match"
+where = { action = "account_created" }
+group_by = "user"
+window = 600
+severity = "medium"
+tactic = "Persistence"
+technique = "T1136"
+advice = "Confirm the account with an administrator. Disable it if nobody requested it."
+
+[[rule]]
+id = "WIN-001"
+name = "Security log cleared"
+kind = "match"
+where = { action = "log_cleared" }
+group_by = "user"
+window = 600
+severity = "high"
+tactic = "Defense Evasion"
+technique = "T1070.001"
+advice = "Collect logs from other systems, because this host can no longer show what happened."
+
+# Known harmless activity. Always write down why, and review the list regularly.
+[[exception]]
+rule = "WEB-002"
+field = "src_ip"
+value = "10.0.0.50"
+reason = "Approved internal vulnerability scanner"
